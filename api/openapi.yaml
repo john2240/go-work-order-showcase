@@ -1,0 +1,418 @@
+openapi: 3.1.0
+info:
+  title: Go Work Order Showcase API
+  version: 0.1.0
+  description: >-
+    A consistency-focused work-order API demonstrating idempotent commands,
+    optimistic concurrency, and transactional event publication. This showcase
+    does not include authentication.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://127.0.0.1:8088
+    description: Local development
+security: []
+tags:
+  - name: system
+    description: Process health, readiness, and observability endpoints.
+  - name: work-orders
+    description: Idempotent work-order commands and aggregate reads.
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: health
+      summary: Process liveness
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+  /readyz:
+    get:
+      tags: [system]
+      operationId: readiness
+      summary: Storage readiness
+      responses:
+        "200":
+          description: Storage is reachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /metrics:
+    get:
+      tags: [system]
+      operationId: prometheusMetrics
+      summary: Prometheus metrics
+      responses:
+        "200":
+          description: Prometheus text exposition
+          content:
+            text/plain:
+              schema:
+                type: string
+  /orders:
+    post:
+      tags: [work-orders]
+      operationId: createWorkOrder
+      summary: Create a work order
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkOrderRequest"
+      responses:
+        "200":
+          description: Previously stored idempotent response
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Idempotent-Replay:
+              description: Set to true for an idempotent replay.
+              schema:
+                type: string
+                enum: ["true"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrder"
+        "201":
+          description: Work order created
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrder"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /orders/{id}:
+    get:
+      tags: [work-orders]
+      operationId: getWorkOrder
+      summary: Get a work order
+      parameters:
+        - $ref: "#/components/parameters/OrderID"
+      responses:
+        "200":
+          description: Current aggregate state
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrder"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orders/{id}/assign:
+    post:
+      tags: [work-orders]
+      operationId: assignWorkOrder
+      summary: Assign a provider to a pending work order
+      parameters:
+        - $ref: "#/components/parameters/OrderID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/WorkOrderUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /orders/{id}/accept:
+    post:
+      tags: [work-orders]
+      operationId: acceptWorkOrder
+      summary: Accept an assigned work order
+      parameters:
+        - $ref: "#/components/parameters/OrderID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        $ref: "#/components/requestBodies/ActorCommand"
+      responses:
+        "200":
+          $ref: "#/components/responses/WorkOrderUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /orders/{id}/start:
+    post:
+      tags: [work-orders]
+      operationId: startWorkOrder
+      summary: Start an accepted work order
+      parameters:
+        - $ref: "#/components/parameters/OrderID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        $ref: "#/components/requestBodies/ActorCommand"
+      responses:
+        "200":
+          $ref: "#/components/responses/WorkOrderUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /orders/{id}/complete:
+    post:
+      tags: [work-orders]
+      operationId: completeWorkOrder
+      summary: Complete a processing work order
+      parameters:
+        - $ref: "#/components/parameters/OrderID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        $ref: "#/components/requestBodies/ActorCommand"
+      responses:
+        "200":
+          $ref: "#/components/responses/WorkOrderUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /orders/{id}/review:
+    post:
+      tags: [work-orders]
+      operationId: reviewWorkOrder
+      summary: Review a completed work order
+      parameters:
+        - $ref: "#/components/parameters/OrderID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/WorkOrderUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+components:
+  parameters:
+    OrderID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique command key. Reuse is only valid for the identical request.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 160
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Quoted or unquoted current numeric aggregate version.
+      schema:
+        type: string
+        examples: ['"1"']
+  headers:
+    ETag:
+      description: Quoted aggregate version for the next mutation.
+      schema:
+        type: string
+        examples: ['"2"']
+  requestBodies:
+    ActorCommand:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ActorRequest"
+  responses:
+    WorkOrderUpdated:
+      description: Work order updated
+      headers:
+        ETag:
+          $ref: "#/components/headers/ETag"
+        Idempotent-Replay:
+          description: Present and set to true when returning a stored response.
+          schema:
+            type: string
+            enum: ["true"]
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/WorkOrder"
+    BadRequest:
+      description: Invalid JSON, input, actor, or state transition
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Work order not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: Optimistic version conflict or idempotency-key conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalError:
+      description: Internal service or dependency error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          examples: [ready]
+    CreateWorkOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [applicant_id, title]
+      properties:
+        applicant_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+    ActorRequest:
+      type: object
+      additionalProperties: false
+      required: [actor_id]
+      properties:
+        actor_id:
+          type: string
+          format: uuid
+    AssignRequest:
+      type: object
+      additionalProperties: false
+      required: [actor_id, provider_id]
+      properties:
+        actor_id:
+          type: string
+          format: uuid
+        provider_id:
+          type: string
+          format: uuid
+    ReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [actor_id, rating]
+      properties:
+        actor_id:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        review:
+          type: string
+    WorkOrder:
+      type: object
+      required:
+        - id
+        - number
+        - applicant_id
+        - title
+        - status
+        - version
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        applicant_id:
+          type: string
+          format: uuid
+        provider_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [pending, assigned, accepted, processing, completed, reviewed]
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        review:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        assigned_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

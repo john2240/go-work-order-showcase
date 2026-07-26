@@ -1,0 +1,7 @@
+apis:
+  work-order:
+    root: api/openapi.yaml
+extends:
+  - recommended
+rules:
+  operation-4xx-response: off
