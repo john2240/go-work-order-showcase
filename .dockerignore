@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.idea
+.vscode
+api
+bin
+coverage.out
+docs
+integration
+performance
+**/*_test.go
+*.md
+docker-compose.yml
+*.log

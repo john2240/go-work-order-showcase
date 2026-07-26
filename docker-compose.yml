@@ -1,0 +1,80 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: workorders
+      POSTGRES_USER: ${POSTGRES_USER:-workorder}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-workorder}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-workorder} -d workorders"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres-data:/var/lib/postgresql
+
+  migrate:
+    image: postgres:18-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-workorder}
+    volumes:
+      - ./migrations:/migrations:ro
+    command:
+      - sh
+      - -c
+      - >-
+        for file in /migrations/*.sql; do
+          psql -v ON_ERROR_STOP=1 -h postgres -U "${POSTGRES_USER:-workorder}" -d workorders -f "$$file";
+        done
+    restart: "no"
+
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-workorder}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-workorder}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5673}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15673}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+  app:
+    build: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      HTTP_ADDRESS: :8088
+      STORE_DRIVER: postgres
+      DATABASE_URL: postgres://${POSTGRES_USER:-workorder}:${POSTGRES_PASSWORD:-workorder}@postgres:5432/workorders?sslmode=disable
+      DATABASE_MAX_CONNECTIONS: 20
+      RABBITMQ_ENABLED: "true"
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-workorder}:${RABBITMQ_DEFAULT_PASS:-workorder}@rabbitmq:5672/
+      CONSUMER_ENABLED: "true"
+      OTEL_STDOUT: "false"
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8088}:8088"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8088/readyz"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    init: true
+    restart: "on-failure:5"
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
