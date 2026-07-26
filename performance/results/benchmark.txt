@@ -1,0 +1,12 @@
+goos: linux
+goarch: amd64
+pkg: github.com/john2240/go-work-order-showcase/internal/application
+cpu: DO-Regular
+BenchmarkServiceCreateParallel-4     	   59887	     23214 ns/op	    3048 B/op	      43 allocs/op
+BenchmarkServiceCreateParallel-4     	   50355	     22780 ns/op	    2896 B/op	      43 allocs/op
+BenchmarkServiceCreateParallel-4     	   55015	     22336 ns/op	    3069 B/op	      43 allocs/op
+BenchmarkServiceIdempotentReplay-4   	   95421	     10745 ns/op	    1392 B/op	      26 allocs/op
+BenchmarkServiceIdempotentReplay-4   	  109833	      9847 ns/op	    1392 B/op	      26 allocs/op
+BenchmarkServiceIdempotentReplay-4   	  122049	      9696 ns/op	    1392 B/op	      26 allocs/op
+PASS
+ok  	github.com/john2240/go-work-order-showcase/internal/application	9.212s

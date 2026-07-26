@@ -1,0 +1,26 @@
+Go Work Order Showcase - 3000 VU server summary
+Date: 2026-07-11 UTC
+
+Workload:
+- Maximum virtual users: 3000
+- Full-load duration: 5 minutes
+- User interval: 5-15 seconds
+- Request mix: 95% reads, 5% creates
+
+Application and dependency peaks:
+- Go API CPU: 31.30%
+- Go API memory: 111.20 MiB
+- PostgreSQL CPU: 55.50%
+- PostgreSQL memory: 129.80 MiB
+- RabbitMQ CPU: 129.68%
+- RabbitMQ memory: 160.70 MiB
+- PostgreSQL connections: 21
+- PostgreSQL active connections: 5
+- Outbox pending/processing: 10
+- Outbox dead: 0
+
+Final state:
+- Service readiness: healthy
+- Outbox pending/processing: 0
+- Outbox dead: 0
+- All generated Outbox events: published
