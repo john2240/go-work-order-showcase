@@ -4,10 +4,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Persistent consumer inbox: deliveries are stored in `inbox_events` with event-ID dedup before ACK, and a dedicated processor handles them with `SKIP LOCKED` leases, exponential backoff, and a dead status
+
 ### Planned
 
 - Bounded RabbitMQ publisher channel pool to raise asynchronous event throughput
-- Persistent consumer inbox example for downstream idempotency
 - OTLP exporter and Outbox lag alert examples
 
 ## [0.1.0] - 2026-07-11

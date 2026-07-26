@@ -14,6 +14,7 @@ The service isolates the consistency-sensitive core of a work-order workflow. It
 | `internal/adapters/postgres` | Transactions, compare-and-swap updates, and Outbox leases |
 | `internal/adapters/rabbitmq` | Publisher confirms, reconnect, consumer ACK/retry/DLQ |
 | `internal/outbox` | Polling, worker dispatch, retry policy, and publication state |
+| `internal/inbox` | Consumer-side dedup, inbox persistence, and processing with leases |
 | `internal/transport/httpapi` | HTTP contract, ETag/If-Match, errors, metrics endpoint |
 
 Domain and application packages do not import infrastructure adapters. The in-memory adapter exists for deterministic unit tests; production semantics are verified separately against real containers.
@@ -52,9 +53,11 @@ If any step fails, all writes roll back. A successful HTTP response therefore me
 
 ## Delivery Semantics
 
-The system provides at-least-once delivery. A process can fail after RabbitMQ accepted a message but before PostgreSQL recorded `published`; the event will then be sent again after lease recovery. Consumers must deduplicate by event ID using a unique constraint or an inbox table.
+The system provides at-least-once delivery. A process can fail after RabbitMQ accepted a message but before PostgreSQL recorded `published`; the event will then be sent again after lease recovery. Consumers must deduplicate by event ID.
 
-Exactly-once delivery is not claimed because it cannot be guaranteed across PostgreSQL and RabbitMQ without moving the atomicity boundary or introducing a coordinated protocol.
+The bundled consumer implements this with a persistent inbox: each delivery is inserted into `inbox_events` with `ON CONFLICT (id) DO NOTHING` before it is acknowledged, so redeliveries are absorbed by the primary key. A separate inbox processor claims stored events with `FOR UPDATE SKIP LOCKED` leases and retries with exponential backoff, mirroring the Outbox dispatcher on the consume side. Because processing and `MarkProcessed` are not atomic, the processor handler itself must stay idempotent per event ID.
+
+Exactly-once delivery is not claimed because it cannot be guaranteed across PostgreSQL and RabbitMQ without moving the atomicity boundary or introducing a coordinated protocol; the inbox provides exactly-once processing effects only for handlers that respect the idempotency contract.
 
 ## Failure Handling
 

@@ -12,6 +12,9 @@ type Metrics struct {
 	replays         *prometheus.CounterVec
 	outboxPublished *prometheus.CounterVec
 	outboxFailed    *prometheus.CounterVec
+	inboxDuplicates *prometheus.CounterVec
+	inboxProcessed  *prometheus.CounterVec
+	inboxFailed     *prometheus.CounterVec
 	activeWorkers   prometheus.Gauge
 }
 
@@ -33,11 +36,20 @@ func NewMetrics(registry *prometheus.Registry) *Metrics {
 		outboxFailed: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "work_order", Name: "outbox_failed_total", Help: "Failed outbox publications.",
 		}, []string{"event_type"}),
+		inboxDuplicates: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "work_order", Name: "inbox_duplicates_total", Help: "Duplicate deliveries absorbed by the inbox.",
+		}, []string{"event_type"}),
+		inboxProcessed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "work_order", Name: "inbox_processed_total", Help: "Processed inbox events.",
+		}, []string{"event_type"}),
+		inboxFailed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "work_order", Name: "inbox_failed_total", Help: "Failed inbox processing attempts.",
+		}, []string{"event_type"}),
 		activeWorkers: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: "work_order", Name: "outbox_active_workers", Help: "Active outbox workers.",
 		}),
 	}
-	registry.MustRegister(metrics.commands, metrics.duration, metrics.replays, metrics.outboxPublished, metrics.outboxFailed, metrics.activeWorkers)
+	registry.MustRegister(metrics.commands, metrics.duration, metrics.replays, metrics.outboxPublished, metrics.outboxFailed, metrics.inboxDuplicates, metrics.inboxProcessed, metrics.inboxFailed, metrics.activeWorkers)
 	return metrics
 }
 
@@ -51,4 +63,11 @@ func (m *Metrics) OutboxPublished(eventType string) {
 	m.outboxPublished.WithLabelValues(eventType).Inc()
 }
 func (m *Metrics) OutboxFailed(eventType string) { m.outboxFailed.WithLabelValues(eventType).Inc() }
-func (m *Metrics) SetWorkers(active int)         { m.activeWorkers.Set(float64(active)) }
+func (m *Metrics) InboxDuplicate(eventType string) {
+	m.inboxDuplicates.WithLabelValues(eventType).Inc()
+}
+func (m *Metrics) InboxProcessed(eventType string) {
+	m.inboxProcessed.WithLabelValues(eventType).Inc()
+}
+func (m *Metrics) InboxFailed(eventType string) { m.inboxFailed.WithLabelValues(eventType).Inc() }
+func (m *Metrics) SetWorkers(active int)        { m.activeWorkers.Set(float64(active)) }

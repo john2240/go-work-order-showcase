@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/john2240/go-work-order-showcase/internal/adapters/rabbitmq"
 	"github.com/john2240/go-work-order-showcase/internal/application"
 	"github.com/john2240/go-work-order-showcase/internal/domain"
+	"github.com/john2240/go-work-order-showcase/internal/inbox"
 	"github.com/john2240/go-work-order-showcase/internal/ports"
 )
 
@@ -87,10 +89,17 @@ func TestMain(m *testing.M) {
 		databasePool, err = pgxpool.New(ctx, databaseURL)
 	}
 	if err == nil {
-		migration, readErr := os.ReadFile(filepath.Join("..", "migrations", "001_init.sql"))
-		if readErr != nil {
-			err = readErr
-		} else {
+		var migrationFiles []string
+		migrationFiles, err = filepath.Glob(filepath.Join("..", "migrations", "*.sql"))
+		for _, file := range migrationFiles {
+			if err != nil {
+				break
+			}
+			migration, readErr := os.ReadFile(file)
+			if readErr != nil {
+				err = readErr
+				break
+			}
 			_, err = databasePool.Exec(ctx, string(migration))
 		}
 	}
@@ -311,6 +320,93 @@ func TestRabbitMQDeadLetterAndPublisherReconnect(t *testing.T) {
 	}
 }
 
+func TestInboxProcessesRedeliveredEventExactlyOnce(t *testing.T) {
+	resetDatabase(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := openStore(t)
+	defer store.Close()
+	exchange := "integration." + uuid.NewString()
+	queue := "integration." + uuid.NewString()
+
+	consumer, err := rabbitmq.NewConsumer(rabbitmq.ConsumerConfig{
+		URL: rabbitURL, Exchange: exchange, Queue: queue, ConsumerTag: "inbox-consumer",
+		Workers: 2, QueueSize: 4, HandlerTimeout: time.Second, MaxRetries: 2,
+	}, inbox.EnqueueHandler(store, nil, logger), logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumerCtx, stopConsumer := context.WithCancel(ctx)
+	defer stopConsumer()
+	consumerDone := make(chan error, 1)
+	go func() { consumerDone <- consumer.Run(consumerCtx) }()
+
+	var handled atomic.Int64
+	processor := inbox.New(store, func(context.Context, ports.InboxMessage) error {
+		handled.Add(1)
+		return nil
+	}, nil, logger, inbox.Config{
+		Workers: 2, QueueSize: 4, BatchSize: 10, PollInterval: 50 * time.Millisecond,
+		Lease: 5 * time.Second, HandleTimeout: time.Second, MaxAttempts: 3,
+	})
+	processorCtx, stopProcessor := context.WithCancel(ctx)
+	defer stopProcessor()
+	processorDone := make(chan error, 1)
+	go func() { processorDone <- processor.Run(processorCtx) }()
+
+	publisher, err := rabbitmq.NewPublisher(rabbitURL, exchange)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := testMessage("work_order.created")
+	for range 2 {
+		if err := publisher.Publish(ctx, message); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		var processedCount int
+		if err := databasePool.QueryRow(context.Background(),
+			"SELECT count(*) FROM inbox_events WHERE id=$1 AND status='processed'", message.ID).Scan(&processedCount); err != nil {
+			t.Fatal(err)
+		}
+		if processedCount == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("event was not processed")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(500 * time.Millisecond)
+	assertCount(t, "SELECT count(*) FROM inbox_events WHERE id=$1", message.ID, 1)
+	if got := handled.Load(); got != 1 {
+		t.Fatalf("handler invocations=%d want=1", got)
+	}
+
+	stopConsumer()
+	stopProcessor()
+	for _, done := range []chan error{consumerDone, processorDone} {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("component did not stop")
+		}
+	}
+	if err := consumer.Close(); err != nil && !errors.Is(err, amqp.ErrClosed) {
+		t.Fatal(err)
+	}
+	if err := publisher.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func containerURL(ctx context.Context, container testcontainers.Container, port nat.Port, format string) (string, error) {
 	host, err := container.Host(ctx)
 	if err != nil {
@@ -339,7 +435,7 @@ func cleanupContainers() {
 
 func resetDatabase(t *testing.T) {
 	t.Helper()
-	if _, err := databasePool.Exec(context.Background(), "TRUNCATE outbox_events, idempotency_keys, work_orders"); err != nil {
+	if _, err := databasePool.Exec(context.Background(), "TRUNCATE outbox_events, inbox_events, idempotency_keys, work_orders"); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -13,6 +13,7 @@
 | 发布瞬时失败 | fake publisher 第一次返回 broker unavailable | Outbox 保留事件并退避，第二次发布成功，事件不再可领取 |
 | 消费持续失败 | RabbitMQ handler 连续失败到达重试上限 | 消息被 NACK 且进入 durable dead-letter queue |
 | Broker 网络中断 | Docker pause RabbitMQ，等待发布超时，再 unpause | 同一个 Publisher 丢弃失效 channel，重新连接并成功 Confirm |
+| 重复投递 | 同一 event ID 发布两次 | inbox 主键吸收重复，`inbox_events` 只有一行，业务 handler 只执行一次 |
 
 ## 运行方式
 
@@ -45,4 +46,4 @@ go test -tags=integration -count=1 -run TestRabbitMQDeadLetterAndPublisherReconn
 3. 发布成功但更新 published 状态前进程退出时，事件可能再次发布。
 4. 下游必须使用 event ID 建立唯一约束或 inbox 表实现幂等消费。
 
-这个边界是协议语义，不应通过“尽量不重复”掩盖。当前示例消费者展示 ACK、重试与 DLQ，但没有替下游实现持久化 inbox。
+这个边界是协议语义，不应通过“尽量不重复”掩盖。示例消费者用持久化 inbox 落实了第 4 条：投递先以 `ON CONFLICT (id) DO NOTHING` 写入 `inbox_events` 再 ACK，重复投递被主键吸收；独立的 inbox processor 通过 `SKIP LOCKED` 租约领取事件并带退避重试。由于处理和标记 processed 不在同一原子操作内，processor 的业务 handler 本身仍需对 event ID 幂等。

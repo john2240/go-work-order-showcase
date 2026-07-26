@@ -24,6 +24,11 @@ type Config struct {
 	OutboxPoll        time.Duration
 	OutboxLease       time.Duration
 	OutboxMaxAttempts int
+	InboxWorkers      int
+	InboxBatchSize    int
+	InboxPoll         time.Duration
+	InboxLease        time.Duration
+	InboxMaxAttempts  int
 	OTelStdout        bool
 }
 
@@ -45,12 +50,18 @@ func Load() (Config, error) {
 		OutboxPoll:        envDuration("OUTBOX_POLL_INTERVAL", 500*time.Millisecond),
 		OutboxLease:       envDuration("OUTBOX_LEASE", 30*time.Second),
 		OutboxMaxAttempts: envInt("OUTBOX_MAX_ATTEMPTS", 8),
+		InboxWorkers:      envInt("INBOX_WORKERS", 4),
+		InboxBatchSize:    envInt("INBOX_BATCH_SIZE", 50),
+		InboxPoll:         envDuration("INBOX_POLL_INTERVAL", 500*time.Millisecond),
+		InboxLease:        envDuration("INBOX_LEASE", 30*time.Second),
+		InboxMaxAttempts:  envInt("INBOX_MAX_ATTEMPTS", 8),
 		OTelStdout:        envBool("OTEL_STDOUT", false),
 	}
 	if config.StoreDriver != "memory" && config.StoreDriver != "postgres" {
 		return Config{}, fmt.Errorf("STORE_DRIVER must be memory or postgres")
 	}
-	if config.DatabaseMaxConns < 1 || config.OutboxWorkers < 1 || config.OutboxBatchSize < 1 {
+	if config.DatabaseMaxConns < 1 || config.OutboxWorkers < 1 || config.OutboxBatchSize < 1 ||
+		config.InboxWorkers < 1 || config.InboxBatchSize < 1 {
 		return Config{}, fmt.Errorf("connection, worker and batch sizes must be positive")
 	}
 	return config, nil

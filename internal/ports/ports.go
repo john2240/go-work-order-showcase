@@ -44,11 +44,29 @@ type EventPublisher interface {
 	Close() error
 }
 
+type InboxMessage struct {
+	ID         string
+	Type       string
+	Payload    []byte
+	Attempts   int
+	ReceivedAt time.Time
+}
+
+type InboxStore interface {
+	Enqueue(ctx context.Context, id, eventType string, payload []byte) (accepted bool, err error)
+	ClaimInbox(ctx context.Context, workerID string, limit int, lease time.Duration) ([]InboxMessage, error)
+	MarkProcessed(ctx context.Context, id, workerID string, processedAt time.Time) error
+	MarkInboxFailed(ctx context.Context, id, workerID, reason string, nextAttempt time.Time, dead bool) error
+}
+
 type Metrics interface {
 	ObserveCommand(name, result string, elapsed time.Duration)
 	IdempotencyReplay(command string)
 	OutboxPublished(eventType string)
 	OutboxFailed(eventType string)
+	InboxDuplicate(eventType string)
+	InboxProcessed(eventType string)
+	InboxFailed(eventType string)
 	SetWorkers(active int)
 }
 
@@ -58,4 +76,7 @@ func (NopMetrics) ObserveCommand(string, string, time.Duration) {}
 func (NopMetrics) IdempotencyReplay(string)                     {}
 func (NopMetrics) OutboxPublished(string)                       {}
 func (NopMetrics) OutboxFailed(string)                          {}
+func (NopMetrics) InboxDuplicate(string)                        {}
+func (NopMetrics) InboxProcessed(string)                        {}
+func (NopMetrics) InboxFailed(string)                           {}
 func (NopMetrics) SetWorkers(int)                               {}

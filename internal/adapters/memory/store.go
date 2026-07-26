@@ -23,12 +23,22 @@ type outboxRecord struct {
 	nextAttempt time.Time
 }
 
+type inboxRecord struct {
+	message     ports.InboxMessage
+	status      string
+	workerID    string
+	lockedUntil time.Time
+	nextAttempt time.Time
+}
+
 type Store struct {
-	mu      sync.Mutex
-	orders  map[string]domain.WorkOrder
-	idem    map[string]idempotencyRecord
-	outbox  map[string]outboxRecord
-	ordered []string
+	mu         sync.Mutex
+	orders     map[string]domain.WorkOrder
+	idem       map[string]idempotencyRecord
+	outbox     map[string]outboxRecord
+	ordered    []string
+	inbox      map[string]inboxRecord
+	inboxOrder []string
 }
 
 func New() *Store {
@@ -36,6 +46,7 @@ func New() *Store {
 		orders: make(map[string]domain.WorkOrder),
 		idem:   make(map[string]idempotencyRecord),
 		outbox: make(map[string]outboxRecord),
+		inbox:  make(map[string]inboxRecord),
 	}
 }
 
@@ -145,6 +156,73 @@ func (s *Store) MarkFailed(_ context.Context, id, workerID, _ string, nextAttemp
 	record.nextAttempt = nextAttempt
 	record.workerID = ""
 	s.outbox[id] = record
+	return nil
+}
+
+func (s *Store) Enqueue(_ context.Context, id, eventType string, payload []byte) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.inbox[id]; exists {
+		return false, nil
+	}
+	s.inbox[id] = inboxRecord{
+		message: ports.InboxMessage{ID: id, Type: eventType, Payload: payload, ReceivedAt: time.Now().UTC()},
+		status:  "pending",
+	}
+	s.inboxOrder = append(s.inboxOrder, id)
+	return true, nil
+}
+
+func (s *Store) ClaimInbox(_ context.Context, workerID string, limit int, lease time.Duration) ([]ports.InboxMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	messages := make([]ports.InboxMessage, 0, limit)
+	for _, id := range s.inboxOrder {
+		record := s.inbox[id]
+		claimable := record.status == "pending" || (record.status == "processing" && record.lockedUntil.Before(now))
+		if !claimable || record.nextAttempt.After(now) {
+			continue
+		}
+		record.status = "processing"
+		record.workerID = workerID
+		record.lockedUntil = now.Add(lease)
+		record.message.Attempts++
+		s.inbox[id] = record
+		messages = append(messages, record.message)
+		if len(messages) == limit {
+			break
+		}
+	}
+	return messages, nil
+}
+
+func (s *Store) MarkProcessed(_ context.Context, id, workerID string, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.inbox[id]
+	if !ok || record.workerID != workerID {
+		return ports.ErrNotFound
+	}
+	record.status = "processed"
+	s.inbox[id] = record
+	return nil
+}
+
+func (s *Store) MarkInboxFailed(_ context.Context, id, workerID, _ string, nextAttempt time.Time, dead bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.inbox[id]
+	if !ok || record.workerID != workerID {
+		return ports.ErrNotFound
+	}
+	record.status = "pending"
+	if dead {
+		record.status = "dead"
+	}
+	record.nextAttempt = nextAttempt
+	record.workerID = ""
+	s.inbox[id] = record
 	return nil
 }
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,6 +22,7 @@ import (
 	"github.com/john2240/go-work-order-showcase/internal/adapters/rabbitmq"
 	"github.com/john2240/go-work-order-showcase/internal/application"
 	"github.com/john2240/go-work-order-showcase/internal/config"
+	"github.com/john2240/go-work-order-showcase/internal/inbox"
 	"github.com/john2240/go-work-order-showcase/internal/observability"
 	"github.com/john2240/go-work-order-showcase/internal/outbox"
 	"github.com/john2240/go-work-order-showcase/internal/ports"
@@ -63,7 +63,7 @@ func run(logger *slog.Logger) error {
 
 	registry := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(registry)
-	orderStore, outboxStore, closeStore, err := buildStore(root, config)
+	orderStore, outboxStore, inboxStore, closeStore, err := buildStore(root, config)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func run(logger *slog.Logger) error {
 
 	ctx, cancel := context.WithCancel(root)
 	defer cancel()
-	errCh := make(chan error, 3)
+	errCh := make(chan error, 4)
 	var wg sync.WaitGroup
 	start := func(name string, function func() error) {
 		wg.Add(1)
@@ -113,19 +113,22 @@ func run(logger *slog.Logger) error {
 
 	var consumer *rabbitmq.Consumer
 	if config.RabbitMQEnabled && config.ConsumerEnabled {
+		processor := inbox.New(inboxStore, func(_ context.Context, message ports.InboxMessage) error {
+			logger.Info("processed work-order event", "event_id", message.ID, "event_type", message.Type)
+			return nil
+		}, metrics, logger, inbox.Config{
+			Workers: config.InboxWorkers, QueueSize: config.InboxBatchSize * 2,
+			BatchSize: config.InboxBatchSize, PollInterval: config.InboxPoll,
+			Lease: config.InboxLease, HandleTimeout: config.CommandTimeout,
+			MaxAttempts: config.InboxMaxAttempts,
+		})
+		start("inbox processor", func() error { return processor.Run(ctx) })
 		consumer, err = retry(root, 10, 500*time.Millisecond, func() (*rabbitmq.Consumer, error) {
 			return rabbitmq.NewConsumer(rabbitmq.ConsumerConfig{
 				URL: config.RabbitMQURL, Exchange: config.RabbitMQExchange, Queue: config.RabbitMQQueue,
 				ConsumerTag: "work-order-showcase", Workers: 4, QueueSize: 64,
 				HandlerTimeout: config.CommandTimeout, MaxRetries: 3,
-			}, func(_ context.Context, body []byte) error {
-				var event map[string]any
-				if err := json.Unmarshal(body, &event); err != nil {
-					return err
-				}
-				logger.Info("consumed work-order event", "event_id", event["id"], "event_type", event["type"])
-				return nil
-			}, logger)
+			}, inbox.EnqueueHandler(inboxStore, metrics, logger), logger)
 		})
 		if err != nil {
 			return err
@@ -171,16 +174,16 @@ func retry[T any](ctx context.Context, attempts int, delay time.Duration, build 
 	return zero, fmt.Errorf("dependency unavailable after %d attempts: %w", attempts, err)
 }
 
-func buildStore(ctx context.Context, config config.Config) (ports.OrderStore, ports.OutboxStore, func(), error) {
+func buildStore(ctx context.Context, config config.Config) (ports.OrderStore, ports.OutboxStore, ports.InboxStore, func(), error) {
 	if config.StoreDriver == "memory" {
 		store := memory.New()
-		return store, store, func() {}, nil
+		return store, store, store, func() {}, nil
 	}
 	store, err := pgstore.New(ctx, config.DatabaseURL, int32(config.DatabaseMaxConns))
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	return store, store, store.Close, nil
+	return store, store, store, store.Close, nil
 }
 
 func buildPublisher(config config.Config, logger *slog.Logger) (ports.EventPublisher, error) {

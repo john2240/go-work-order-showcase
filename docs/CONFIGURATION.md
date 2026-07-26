@@ -20,6 +20,11 @@ Configuration is read from environment variables. Invalid numeric or duration va
 | `OUTBOX_POLL_INTERVAL` | `500ms` | Polling interval |
 | `OUTBOX_LEASE` | `30s` | Claim ownership duration before recovery |
 | `OUTBOX_MAX_ATTEMPTS` | `8` | Attempts before marking an event dead |
+| `INBOX_WORKERS` | `4` | Concurrent inbox processor workers |
+| `INBOX_BATCH_SIZE` | `50` | Maximum inbox events claimed per poll |
+| `INBOX_POLL_INTERVAL` | `500ms` | Inbox polling interval |
+| `INBOX_LEASE` | `30s` | Inbox claim ownership duration before recovery |
+| `INBOX_MAX_ATTEMPTS` | `8` | Attempts before marking an inbox event dead |
 | `OTEL_STDOUT` | `false` | Export formatted traces to stdout |
 
 ## Local Compose Credentials
