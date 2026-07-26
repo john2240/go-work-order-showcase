@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/john2240/go-work-order-showcase/security/advisories/new
+    about: Report vulnerabilities privately through GitHub Security Advisories.
+  - name: Usage and design discussion
+    url: https://github.com/john2240/go-work-order-showcase/discussions
+    about: Ask questions and discuss design ideas without opening a bug.

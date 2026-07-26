@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: Verify formatting
+        run: make fmt-check
+      - name: Verify modules
+        run: make mod-verify
+      - name: Vet
+        run: make vet
+      - name: Build
+        run: make build
+      - name: Lint OpenAPI
+        run: docker run --rm -v "$PWD:/work" -w /work redocly/cli:1.34.0 lint api/openapi.yaml
+      - name: Lint shell scripts
+        run: docker run --rm -v "$PWD:/work" -w /work koalaman/shellcheck-alpine:v0.10.0 shellcheck scripts/*.sh performance/*.sh
+      - name: Lint GitHub Actions
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7
+      - name: Unit tests with race detector
+        run: go test -race -shuffle=on -coverprofile=coverage.out ./...
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unit-coverage
+          path: coverage.out
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: PostgreSQL and RabbitMQ integration tests
+        run: go test -tags=integration -count=1 -timeout=10m -v ./integration
+
+  benchmark-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: Compile and run benchmarks
+        run: go test -run='^$' -bench=. -benchtime=100x -benchmem ./internal/application
