@@ -1,0 +1,88 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+)
+
+type Config struct {
+	HTTPAddress       string
+	StoreDriver       string
+	DatabaseURL       string
+	DatabaseMaxConns  int
+	RabbitMQEnabled   bool
+	RabbitMQURL       string
+	RabbitMQExchange  string
+	RabbitMQQueue     string
+	ConsumerEnabled   bool
+	CommandTimeout    time.Duration
+	ShutdownTimeout   time.Duration
+	OutboxWorkers     int
+	OutboxBatchSize   int
+	OutboxPoll        time.Duration
+	OutboxLease       time.Duration
+	OutboxMaxAttempts int
+	OTelStdout        bool
+}
+
+func Load() (Config, error) {
+	config := Config{
+		HTTPAddress:       env("HTTP_ADDRESS", ":8088"),
+		StoreDriver:       env("STORE_DRIVER", "memory"),
+		DatabaseURL:       env("DATABASE_URL", "postgres://workorder:workorder@127.0.0.1:5433/workorders?sslmode=disable"),
+		DatabaseMaxConns:  envInt("DATABASE_MAX_CONNECTIONS", 20),
+		RabbitMQEnabled:   envBool("RABBITMQ_ENABLED", false),
+		RabbitMQURL:       env("RABBITMQ_URL", "amqp://workorder:workorder@127.0.0.1:5673/"),
+		RabbitMQExchange:  env("RABBITMQ_EXCHANGE", "work-order.events"),
+		RabbitMQQueue:     env("RABBITMQ_QUEUE", "work-order.notifications"),
+		ConsumerEnabled:   envBool("CONSUMER_ENABLED", true),
+		CommandTimeout:    envDuration("COMMAND_TIMEOUT", 3*time.Second),
+		ShutdownTimeout:   envDuration("SHUTDOWN_TIMEOUT", 10*time.Second),
+		OutboxWorkers:     envInt("OUTBOX_WORKERS", 4),
+		OutboxBatchSize:   envInt("OUTBOX_BATCH_SIZE", 50),
+		OutboxPoll:        envDuration("OUTBOX_POLL_INTERVAL", 500*time.Millisecond),
+		OutboxLease:       envDuration("OUTBOX_LEASE", 30*time.Second),
+		OutboxMaxAttempts: envInt("OUTBOX_MAX_ATTEMPTS", 8),
+		OTelStdout:        envBool("OTEL_STDOUT", false),
+	}
+	if config.StoreDriver != "memory" && config.StoreDriver != "postgres" {
+		return Config{}, fmt.Errorf("STORE_DRIVER must be memory or postgres")
+	}
+	if config.DatabaseMaxConns < 1 || config.OutboxWorkers < 1 || config.OutboxBatchSize < 1 {
+		return Config{}, fmt.Errorf("connection, worker and batch sizes must be positive")
+	}
+	return config, nil
+}
+
+func env(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func envInt(name string, fallback int) int {
+	value, err := strconv.Atoi(env(name, strconv.Itoa(fallback)))
+	if err != nil {
+		return fallback
+	}
+	return value
+}
+
+func envBool(name string, fallback bool) bool {
+	value, err := strconv.ParseBool(env(name, strconv.FormatBool(fallback)))
+	if err != nil {
+		return fallback
+	}
+	return value
+}
+
+func envDuration(name string, fallback time.Duration) time.Duration {
+	value, err := time.ParseDuration(env(name, fallback.String()))
+	if err != nil {
+		return fallback
+	}
+	return value
+}
