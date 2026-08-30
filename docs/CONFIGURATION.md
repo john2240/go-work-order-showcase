@@ -1,6 +1,6 @@
 # Configuration
 
-Configuration is read from environment variables. Invalid numeric or duration values currently fall back to defaults; deployment systems should validate their rendered environment before starting the process.
+Configuration is read from environment variables. Malformed numeric or duration values fall back to defaults. Parsed connection, worker, batch, attempt, timeout, polling, and lease values must be positive or startup fails; deployment systems should still validate their rendered environment before starting the process.
 
 | Variable | Default | Description |
 | --- | --- | --- |

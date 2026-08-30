@@ -1,6 +1,6 @@
 # Reliability Evidence
 
-可靠性结论由自动化测试验证，不依赖手工截图。集成测试使用 Testcontainers 启动 PostgreSQL 18 和 RabbitMQ 4.1；最近一次完整输出保存在 [`integration-tests.txt`](../performance/results/integration-tests.txt)。
+可靠性结论由自动化测试验证，不依赖手工截图。集成测试使用 Testcontainers 启动 PostgreSQL 18 和 RabbitMQ 4.1。[`integration-tests.txt`](../performance/results/integration-tests.txt) 是 2026-07-11 在 Linux 上保存的成功运行快照，覆盖当时的 PostgreSQL 和 RabbitMQ 场景；后来加入的 Inbox 重复投递用例见 [`integration_test.go`](../integration/integration_test.go)，应通过当前 CI 或本地 `make integration` 重新验证。快照是可审计的历史证据，不表述为最新代码的完整运行结果。
 
 ## 已验证场景
 

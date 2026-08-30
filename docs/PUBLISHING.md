@@ -1,32 +1,34 @@
 # Publishing Checklist
 
-The working directory is intentionally not tied to an inferred GitHub account. Complete these repository-owner-specific steps before the first push.
+The canonical module and repository are `github.com/john2240/go-work-order-showcase`. Complete these checks before the first public code push.
 
-## 1. Set The Module Path
+## 1. Verify Repository Identity
 
-Create an empty GitHub repository, then run:
+```bash
+go list -m
+git remote -v
+rg 'github[.]com/<owner>|github[.]com/showcase/'
+```
+
+The first command must print `github.com/john2240/go-work-order-showcase`, the remote must point to the intended public repository, and the placeholder search must return no matches. A fork published under another owner can run:
 
 ```bash
 ./scripts/rename-module.sh github.com/<owner>/go-work-order-showcase
 ```
 
-This updates Go imports, GitHub links, issue contact links, and changelog comparison links. Verify that the old placeholder no longer appears:
+## 2. Review And Push
 
 ```bash
-rg 'github[.]com/showcase/'
-```
-
-## 2. Initialize And Push
-
-```bash
-git init -b main
-git add .
-git commit -m "chore: publish initial work-order showcase"
-git remote add origin git@github.com:<owner>/go-work-order-showcase.git
+git status --short
+git diff --check
+git diff --cached
+go test ./...
+go vet ./...
+govulncheck ./...
 git push -u origin main
 ```
 
-Review staged files before committing. Do not add `.env`, `bin/`, database volumes, credentials, or production benchmark data.
+Review every staged file before committing and pushing. Confirm that both README files are tracked and that the shell scripts retain mode `100755`. Do not add `.env`, `bin/`, database volumes, credentials, or private production benchmark data.
 
 ## 3. Repository Settings
 

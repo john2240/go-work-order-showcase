@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
@@ -16,6 +18,8 @@ import (
 	"github.com/john2240/go-work-order-showcase/internal/domain"
 	"github.com/john2240/go-work-order-showcase/internal/ports"
 )
+
+const MaxIdempotencyKeyLength = 160
 
 type Clock func() time.Time
 type IDGenerator func() string
@@ -62,8 +66,11 @@ func (s *Service) Create(ctx context.Context, key string, request CreateRequest)
 	defer span.End()
 	defer func() { s.record("create", replay, err, started) }()
 
-	if key == "" {
-		return domain.WorkOrder{}, false, fmt.Errorf("%w: Idempotency-Key is required", domain.ErrInvalidInput)
+	if err := validateIdempotencyKey(key); err != nil {
+		return domain.WorkOrder{}, false, err
+	}
+	if err := validateUUID("applicant_id", request.ApplicantID); err != nil {
+		return domain.WorkOrder{}, false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -80,6 +87,9 @@ func (s *Service) Create(ctx context.Context, key string, request CreateRequest)
 }
 
 func (s *Service) Get(ctx context.Context, id string) (domain.WorkOrder, error) {
+	if err := validateUUID("id", id); err != nil {
+		return domain.WorkOrder{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	return s.store.Get(ctx, id)
@@ -92,8 +102,24 @@ func (s *Service) Transition(ctx context.Context, key, id string, request Transi
 	defer span.End()
 	defer func() { s.record(commandName, replay, err, started) }()
 
-	if key == "" || id == "" || request.ExpectedVersion < 1 {
-		return domain.WorkOrder{}, false, fmt.Errorf("%w: idempotency key, id and expected_version are required", domain.ErrInvalidInput)
+	if err := validateIdempotencyKey(key); err != nil {
+		return domain.WorkOrder{}, false, err
+	}
+	if err := validateUUID("id", id); err != nil {
+		return domain.WorkOrder{}, false, err
+	}
+	if request.ExpectedVersion < 1 {
+		return domain.WorkOrder{}, false, fmt.Errorf("%w: expected_version must be positive", domain.ErrInvalidInput)
+	}
+	if err := validateUUID("actor_id", request.ActorID); err != nil {
+		return domain.WorkOrder{}, false, err
+	}
+	if request.Command == domain.CommandAssign {
+		if err := validateUUID("provider_id", request.ProviderID); err != nil {
+			return domain.WorkOrder{}, false, err
+		}
+	} else if request.ProviderID != "" {
+		return domain.WorkOrder{}, false, fmt.Errorf("%w: provider_id is only valid for assign", domain.ErrInvalidInput)
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -136,4 +162,24 @@ func hashRequest(value any) string {
 	payload, _ := json.Marshal(value)
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:])
+}
+
+func validateIdempotencyKey(key string) error {
+	if strings.TrimSpace(key) == "" {
+		return fmt.Errorf("%w: Idempotency-Key is required", domain.ErrInvalidInput)
+	}
+	if utf8.RuneCountInString(key) > MaxIdempotencyKeyLength {
+		return fmt.Errorf("%w: Idempotency-Key must not exceed %d characters", domain.ErrInvalidInput, MaxIdempotencyKeyLength)
+	}
+	return nil
+}
+
+func validateUUID(field, value string) error {
+	if value == "" {
+		return fmt.Errorf("%w: %s is required", domain.ErrInvalidInput, field)
+	}
+	if _, err := uuid.Parse(value); err != nil {
+		return fmt.Errorf("%w: %s must be a valid UUID", domain.ErrInvalidInput, field)
+	}
+	return nil
 }

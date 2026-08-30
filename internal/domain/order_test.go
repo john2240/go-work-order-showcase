@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,12 +53,24 @@ func TestWorkOrderRejectsInvalidTransitionAndActor(t *testing.T) {
 		t.Fatalf("got %v, want invalid transition", err)
 	}
 
-	assigned, _, err := order.Apply(Command{Type: CommandAssign, ProviderID: "provider-1"}, "event-2")
+	_, _, err = order.Apply(Command{Type: CommandAssign, ProviderID: "provider-1"}, "event-2")
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("assignment without actor: got %v, want invalid transition", err)
+	}
+
+	assigned, _, err := order.Apply(Command{Type: CommandAssign, ActorID: "admin-1", ProviderID: "provider-1"}, "event-2")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = assigned.Apply(Command{Type: CommandAccept, ActorID: "provider-2"}, "event-3")
 	if !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("got %v, want invalid transition", err)
+	}
+}
+
+func TestNewWorkOrderRejectsLongTitle(t *testing.T) {
+	_, err := NewWorkOrder("order-1", "WO-1", "applicant-1", strings.Repeat("工", MaxTitleLength+1), "", time.Now())
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("got %v, want invalid input", err)
 	}
 }

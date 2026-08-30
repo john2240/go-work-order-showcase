@@ -6,7 +6,7 @@ Contributions are welcome when they preserve the repository's focus on explicit 
 
 Requirements:
 
-- Go 1.22+
+- Go 1.26+
 - Docker with Compose v2
 - GNU Make
 

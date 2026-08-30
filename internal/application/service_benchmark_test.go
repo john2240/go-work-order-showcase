@@ -12,7 +12,7 @@ import (
 
 func BenchmarkServiceCreateParallel(b *testing.B) {
 	service := NewService(memory.New(), nil, 3*time.Second)
-	request := CreateRequest{ApplicantID: "applicant-1", Title: "Benchmark order", Description: "benchmark"}
+	request := CreateRequest{ApplicantID: testApplicantID, Title: "Benchmark order", Description: "benchmark"}
 	var sequence atomic.Uint64
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -28,7 +28,7 @@ func BenchmarkServiceCreateParallel(b *testing.B) {
 
 func BenchmarkServiceIdempotentReplay(b *testing.B) {
 	service := NewService(memory.New(), nil, 3*time.Second)
-	request := CreateRequest{ApplicantID: "applicant-1", Title: "Benchmark replay"}
+	request := CreateRequest{ApplicantID: testApplicantID, Title: "Benchmark replay"}
 	if _, _, err := service.Create(context.Background(), "same-key", request); err != nil {
 		b.Fatal(err)
 	}

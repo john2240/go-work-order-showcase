@@ -5,6 +5,8 @@
 .vscode/
 bin/
 dist/
+/server
+/server.exe
 coverage.out
 coverage.html
 *.test

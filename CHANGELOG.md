@@ -7,16 +7,6 @@ All notable changes to this project are documented in this file. The format foll
 ### Added
 
 - Persistent consumer inbox: deliveries are stored in `inbox_events` with event-ID dedup before ACK, and a dedicated processor handles them with `SKIP LOCKED` leases, exponential backoff, and a dead status
-
-### Planned
-
-- Bounded RabbitMQ publisher channel pool to raise asynchronous event throughput
-- OTLP exporter and Outbox lag alert examples
-
-## [0.1.0] - 2026-07-11
-
-### Added
-
 - Work-order state machine and optimistic concurrency control
 - Idempotent command handling
 - PostgreSQL transactional Outbox with lease recovery and retries
@@ -28,5 +18,14 @@ All notable changes to this project are documented in this file. The format foll
 - 3000-VU low-frequency online-user scenario with server and generator monitoring
 - Docker Compose development environment
 
-[Unreleased]: https://github.com/john2240/go-work-order-showcase/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/john2240/go-work-order-showcase/releases/tag/v0.1.0
+### Changed
+
+- Validate UUIDs, request limits, required actors, and positive runtime configuration before reaching infrastructure adapters
+- Upgrade the supported build toolchain to Go 1.26 and update vulnerable PostgreSQL, OpenTelemetry, and `x/text` dependencies
+
+### Planned
+
+- Bounded RabbitMQ publisher channel pool to raise asynchronous event throughput
+- OTLP exporter and Outbox lag alert examples
+
+[Unreleased]: https://github.com/john2240/go-work-order-showcase/commits/main

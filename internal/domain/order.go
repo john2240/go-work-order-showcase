@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
+
+const MaxTitleLength = 200
 
 type Status string
 
@@ -69,14 +72,18 @@ type Event struct {
 }
 
 func NewWorkOrder(id, number, applicantID, title, description string, now time.Time) (WorkOrder, error) {
-	if strings.TrimSpace(id) == "" || strings.TrimSpace(applicantID) == "" || strings.TrimSpace(title) == "" {
+	title = strings.TrimSpace(title)
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(applicantID) == "" || title == "" {
 		return WorkOrder{}, fmt.Errorf("%w: id, applicant_id and title are required", ErrInvalidInput)
+	}
+	if utf8.RuneCountInString(title) > MaxTitleLength {
+		return WorkOrder{}, fmt.Errorf("%w: title must not exceed %d characters", ErrInvalidInput, MaxTitleLength)
 	}
 	return WorkOrder{
 		ID:          id,
 		Number:      number,
 		ApplicantID: applicantID,
-		Title:       strings.TrimSpace(title),
+		Title:       title,
 		Description: strings.TrimSpace(description),
 		Status:      StatusPending,
 		Version:     1,
@@ -98,7 +105,7 @@ func (o WorkOrder) Apply(command Command, eventID string) (WorkOrder, Event, err
 
 	switch command.Type {
 	case CommandAssign:
-		if o.Status != StatusPending || command.ProviderID == "" {
+		if o.Status != StatusPending || command.ActorID == "" || command.ProviderID == "" {
 			return WorkOrder{}, Event{}, transitionError(o.Status, command.Type)
 		}
 		next.Status = StatusAssigned

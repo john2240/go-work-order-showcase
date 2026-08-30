@@ -83,15 +83,39 @@ func (h *Handler) get(response http.ResponseWriter, request *http.Request) {
 
 func (h *Handler) transition(command domain.CommandType) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
-		var input struct {
-			ActorID    string `json:"actor_id"`
-			ProviderID string `json:"provider_id"`
-			Rating     int    `json:"rating"`
-			Review     string `json:"review"`
-		}
-		if err := decodeJSON(response, request, &input); err != nil {
-			writeError(response, err)
-			return
+		var actorID, providerID, review string
+		var rating int
+		switch command {
+		case domain.CommandAssign:
+			var input struct {
+				ActorID    string `json:"actor_id"`
+				ProviderID string `json:"provider_id"`
+			}
+			if err := decodeJSON(response, request, &input); err != nil {
+				writeError(response, err)
+				return
+			}
+			actorID, providerID = input.ActorID, input.ProviderID
+		case domain.CommandReview:
+			var input struct {
+				ActorID string `json:"actor_id"`
+				Rating  int    `json:"rating"`
+				Review  string `json:"review"`
+			}
+			if err := decodeJSON(response, request, &input); err != nil {
+				writeError(response, err)
+				return
+			}
+			actorID, rating, review = input.ActorID, input.Rating, input.Review
+		default:
+			var input struct {
+				ActorID string `json:"actor_id"`
+			}
+			if err := decodeJSON(response, request, &input); err != nil {
+				writeError(response, err)
+				return
+			}
+			actorID = input.ActorID
 		}
 		version, err := parseVersion(request.Header.Get("If-Match"))
 		if err != nil {
@@ -99,8 +123,8 @@ func (h *Handler) transition(command domain.CommandType) http.HandlerFunc {
 			return
 		}
 		order, replay, err := h.service.Transition(request.Context(), request.Header.Get("Idempotency-Key"), request.PathValue("id"), application.TransitionRequest{
-			ActorID: input.ActorID, ProviderID: input.ProviderID, ExpectedVersion: version,
-			Command: command, Rating: input.Rating, Review: input.Review,
+			ActorID: actorID, ProviderID: providerID, ExpectedVersion: version,
+			Command: command, Rating: rating, Review: review,
 		})
 		if err != nil {
 			writeError(response, err)

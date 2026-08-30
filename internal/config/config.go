@@ -61,8 +61,13 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("STORE_DRIVER must be memory or postgres")
 	}
 	if config.DatabaseMaxConns < 1 || config.OutboxWorkers < 1 || config.OutboxBatchSize < 1 ||
-		config.InboxWorkers < 1 || config.InboxBatchSize < 1 {
-		return Config{}, fmt.Errorf("connection, worker and batch sizes must be positive")
+		config.OutboxMaxAttempts < 1 || config.InboxWorkers < 1 || config.InboxBatchSize < 1 ||
+		config.InboxMaxAttempts < 1 {
+		return Config{}, fmt.Errorf("connection, worker, batch and attempt counts must be positive")
+	}
+	if config.CommandTimeout <= 0 || config.ShutdownTimeout <= 0 || config.OutboxPoll <= 0 ||
+		config.OutboxLease <= 0 || config.InboxPoll <= 0 || config.InboxLease <= 0 {
+		return Config{}, fmt.Errorf("timeouts, polling intervals and leases must be positive")
 	}
 	return config, nil
 }
