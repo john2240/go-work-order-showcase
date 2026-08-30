@@ -11,7 +11,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildDate=${BUILD_DATE}" \
     -o /out/work-order ./cmd/server
 
-FROM alpine:3.20
+FROM alpine:3.24
 
 ARG VERSION=dev
 ARG COMMIT=none
